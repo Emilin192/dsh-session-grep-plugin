@@ -113,7 +113,17 @@ try {
   check('declares inject ["tools"]', Array.isArray(mod.inject) && mod.inject.includes('tools'))
 
   const registered = new Map()
-  mod.apply({ tools: { register: (def) => { registered.set(def.name, def); return () => {} } } })
+  let disposePlugin
+  mod.apply({
+    tools: { register: (def) => { registered.set(def.name, def); return () => {} } },
+    effect: (callback) => {
+      const dispose = callback()
+      if (typeof dispose === 'function') disposePlugin = dispose
+      return dispose
+    },
+  })
+
+  check('apply registers a cleanup effect', typeof disposePlugin === 'function')
 
   check('registers three tools', registered.size === 3, `got ${[...registered.keys()].join(',')}`)
   const grep = registered.get('session_grep')
@@ -206,6 +216,20 @@ try {
   const shortId = SESSION_ID.replace(/^session-/, '').slice(0, 8)
   const viaShort = await grep.execute({ query: 'deploy', session: shortId, limit: 1, timeoutMs: 5000 }, {})
   check('displayed short id resolves', viaShort.status !== 'error' && viaShort.hits.length === 1, `session=${shortId} status=${viaShort.status}`)
+  const listText = list.output.render({}, listed)[0].text
+  check('session_list render shows the 8-character prefix', listText.includes(`- ${shortId}  `) && !listText.includes(SESSION_ID), listText)
+
+  const viaSeven = await grep.execute({ query: 'deploy', session: shortId.slice(0, 7), limit: 1, timeoutMs: 5000 }, {})
+  check('7-character prefix resolves', viaSeven.status !== 'error' && viaSeven.hits.length === 1, `session=${shortId.slice(0, 7)} status=${viaSeven.status}`)
+  for (const [label, session] of [
+    ['3-character prefix', shortId.slice(0, 3)],
+    ['6-character prefix', shortId.slice(0, 6)],
+    ['prefixed 3-character body', `session-${shortId.slice(0, 3)}`],
+  ]) {
+    let message = ''
+    try { await grep.execute({ query: 'deploy', session, limit: 1, timeoutMs: 5000 }, {}) } catch (error) { message = error.message }
+    check(`grep rejects ${label}`, /前缀太短/.test(message), message)
+  }
 
   // ── a query that cannot occur must report a clean miss ───────────────────
   const miss = await grep.execute({ query: `zz${Date.now()}zz`, limit: 1, timeoutMs: 5000 }, {})
@@ -374,6 +398,14 @@ try {
     type: 'user/message', seq, time: T1 + seq, data: { content: [{ type: 'text', text }] },
   })
   const seqs = (result) => JSON.stringify(result.records.map(({ seq }) => seq))
+
+  const oversizedFile = fixture('oversize-read')
+  fs.writeFileSync(oversizedFile, '')
+  fs.truncateSync(oversizedFile, 64 * 1024 * 1024 + 1)
+  const oversized = readRecords(oversizedFile, { seq: 0 })
+  check('reader rejects a file above the read size cap',
+    oversized.complete === false && oversized.stopReason === 'file-bytes' && oversized.records.length === 0 && /read limit/.test(oversized.error),
+    JSON.stringify({ stop: oversized.stopReason, error: oversized.error }))
 
   const differentialFile = fixture('differential')
   writeSession(differentialFile, [[header], ...Array.from({ length: 32 }, (_, i) => [
@@ -660,6 +692,13 @@ try {
       (suggested === null ? !numbers && /当前 limit 50 已到上限/.test(hint)
         : Number(numbers?.[1]) === Number(limit ?? 10) && Number(numbers?.[2]) === suggested), hint)
   }
+
+  // ── plugin lifetime cleanup ──────────────────────────────────────────────
+  if (typeof disposePlugin === 'function') disposePlugin()
+  const afterDispose = await read.execute({ session: shortId, seq: 1 })
+  check('reader refuses work after plugin cleanup',
+    afterDispose.status === 'incomplete' && afterDispose.complete === false && /插件已卸载/.test(afterDispose.error),
+    JSON.stringify({ status: afterDispose.status, error: afterDispose.error }))
 } finally {
   delete process.env.DSH_HOME
   fs.rmSync(sandbox, { recursive: true, force: true })

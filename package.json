@@ -1,6 +1,6 @@
 {
   "name": "@local/session-grep",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Full-text search over this profile's durable DSH session logs, including turns that compaction pushed out of the live window",
   "icon": "icon.svg",
   "type": "module",
@@ -38,7 +38,7 @@
     "node": ">=22.15.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.2.0-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh-tools": ">=0.2.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": {

@@ -23,6 +23,7 @@ export const name = 'session-grep'
 export const inject = ['tools']
 
 const SESSION_FILE = 'session.v4.jsonl.zstd'
+const MIN_SESSION_PREFIX = 7
 
 /** Header cache: session file path -> {sizeBytes, mtimeMs, header}. Bounded. */
 const HEADER_CACHE = new Map()
@@ -50,23 +51,24 @@ function readHeaderCached(file, sizeBytes, mtimeMs) {
 /**
  * Resolve a `session` argument to exactly one entry.
  *
- * Accepts a full id, a unique prefix (>= 7 chars), and tolerates a missing
- * `session-` prefix: session_list renders the short form with `session-`
- * stripped, so whatever the model copies back out of that listing must work.
+ * Accepts a full id or a unique session-id prefix (>= 7 chars, not counting
+ * the optional `session-` prefix). session_list renders the same 8-character
+ * prefix, so whatever the model copies out of that listing works.
  */
 function pickSession(sessions, wanted) {
   if (!wanted) return { sessions }
   const raw = String(wanted).trim().toLowerCase()
-  const candidates = raw.startsWith('session-') ? [raw] : [raw, `session-${raw}`]
+  const prefix = 'session-'
+  const candidates = raw.startsWith(prefix) ? [raw] : [raw, `${prefix}${raw}`]
 
   for (const needle of candidates) {
     const exact = sessions.filter((s) => s.sessionId.toLowerCase() === needle)
     if (exact.length === 1) return { sessions: exact }
   }
 
-  const minLen = raw.startsWith('session-') ? 7 : 3
-  if (raw.length < minLen) {
-    return { error: `session 前缀太短（${raw.length} 字符），至少给 ${minLen} 个字符，或给完整 id` }
+  const userIdPart = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
+  if (userIdPart.length < MIN_SESSION_PREFIX) {
+    return { error: `session 前缀太短（${userIdPart.length} 字符，不含 session- 前缀），至少给 ${MIN_SESSION_PREFIX} 个字符，或给完整 id` }
   }
 
   let prefixed = []
@@ -189,6 +191,7 @@ function runWorker(job, timeoutMs) {
 
 let READ_WORKER = null
 let readQueue = Promise.resolve()
+let READ_DISPOSED = false
 const READ_WORKER_IDLE_MS = 60000
 // Let the reader report cooperative timeouts and any partial records itself.
 const READ_WORKER_WATCHDOG_GRACE_MS = 250
@@ -229,6 +232,7 @@ function readViaWorker(file, opts) {
   const job = readQueue.then(() => {
     const remainingMs = opts.deadline - Date.now()
     const nextSeq = opts.seq ?? opts.seqFrom ?? 0
+    if (READ_DISPOSED) return readFailure('unloaded', 'session-grep 插件已卸载', nextSeq)
     if (remainingMs <= 0) return readFailure('timeout', '', nextSeq)
 
     return new Promise((resolve) => {
@@ -303,6 +307,7 @@ const KIND_LABEL = {
 }
 
 export function apply(ctx) {
+  READ_DISPOSED = false
   ctx.tools.register(
     defineTool({
       name: 'session_grep',
@@ -513,7 +518,8 @@ export function apply(ctx) {
           const lines = [`共 ${value.total} 个会话${value.nextCursor ? `，本页 ${value.sessions.length} 个` : ''}：`]
           for (const s of value.sessions) {
             const mb = (s.sizeBytes / (1024 * 1024)).toFixed(2)
-            lines.push(`- ${s.sessionId}  ${mb} MB  ${s.startedAt || '?'}  ${s.cwd || '?'}`)
+            const short = s.sessionId.replace(/^session-/, '').slice(0, 8)
+            lines.push(`- ${short}  ${mb} MB  ${s.startedAt || '?'}  ${s.cwd || '?'}`)
           }
           if (value.nextCursor) lines.push(`\n下一页游标：${value.nextCursor}`)
           return [{ type: 'text', text: lines.join('\n') }]
@@ -760,6 +766,16 @@ export function apply(ctx) {
       },
     }),
   )
+
+  ctx.effect(() => () => {
+    READ_DISPOSED = true
+    HEADER_CACHE.clear()
+    const state = READ_WORKER
+    if (state) {
+      state.finish?.(readFailure('unloaded', 'session-grep 插件已卸载', 0))
+      retireReadWorker(state)
+    }
+  })
 }
 
 /** Exposed for tests: the session-file name this plugin reads. */
