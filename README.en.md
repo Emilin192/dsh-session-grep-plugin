@@ -12,7 +12,7 @@ Cross-session search works too — just ask the model for it.
 
 One caveat: searching is not the same as remembering. Compaction still happens, and old turns still leave the live window.
 
-**Compatibility**: `@deepseek-ai/dsh-tools` is declared as `>=0.2.0-rc.1 <0.4.0-0`. Every release from DSH 0.2.0-rc.1 through 0.2.3-alpha.3 loads and runs all three tools; the 0.3.0-rc.2 APIs and the `session.v4.jsonl.zstd` format were checked against its source, and an actual run after upgrading is still the final check. The real ceiling is not the DSH version but the session log format: the plugin reads `session.v4.jsonl.zstd`, so if DSH moves the session format past v4 (or stops compressing to plain `.jsonl`), the plugin finds no sessions — and it fails silently, reporting zero hits rather than an error. Node ≥ 22.15 is required, because `zlib.zstdDecompressSync()` first appeared there; older runtimes throw. DSH ships a Node 24 runtime, so a normal install is unaffected.
+**Compatibility**: `@deepseek-ai/dsh-tools` is declared as `>=0.2.0-rc.1 <0.5.0-0`. Every release from DSH 0.2.0-rc.1 through 0.2.3-alpha.3 loads and runs all three tools; the 0.3.0-rc.2 and 0.4.0-rc.1 APIs and the `session.v4.jsonl.zstd` format were checked against its source, and an actual run after upgrading is still the final check. The real ceiling is not the DSH version but the session log format: the plugin reads `session.v4.jsonl.zstd`, so if DSH moves the session format past v4 (or stops compressing to plain `.jsonl`), the plugin finds no sessions — and it fails silently, reporting zero hits rather than an error. Node ≥ 22.15 is required, because `zlib.zstdDecompressSync()` first appeared there; older runtimes throw. DSH ships a Node 24 runtime, so a normal install is unaffected.
 
 # Strongly recommended
 
@@ -35,7 +35,7 @@ did not finish — it does not mean "no such record".
 
 # Version history
 
-What changed from 1.0.1 through 1.0.6. 1.0.0 was the first release (`session_grep` + `session_list`, with hits carrying a record time); it is not repeated here.
+What changed from 1.0.1 through 1.0.7. 1.0.0 was the first release (`session_grep` + `session_list`, with hits carrying a record time); it is not repeated here.
 
 **1.0.1 — read a record back in full**
 - Added `session_read`: fetch one whole record by `seq`, or a span with `seqFrom`/`seqTo`.
@@ -59,6 +59,9 @@ What changed from 1.0.1 through 1.0.6. 1.0.0 was the first release (`session_gre
   `{"session":"0aafdf75","seq":639,"kind":"assistant"}`, ready to paste into the next call.
   It carries `kind` and any explicitly passed ceiling arguments because they change what the next page means, and omits `seqFrom`/`seqTo` because they are mutually exclusive with `seq`.
 - The truncation notice and the "more matches" notice now name concrete values (such as `当前 12000，试 24000`, `当前 limit 10，试 25`) and suggest narrowing the query once a ceiling is reached.
+
+**1.0.7 — DSH 0.4.0-rc.1 compatibility**
+- Widened the `@deepseek-ai/dsh-tools` peer range to `>=0.2.0-rc.1 <0.5.0-0`. The `defineTool` export, `ctx.tools.register`, and the `session.v4.jsonl.zstd` format (`SESSION_FORMAT_VERSION` is still 4) were checked against 0.4.0-rc.1 source; an actual run after upgrading is still the final check.
 
 **1.0.6 — DSH 0.3.0-rc.2 compatibility and bounds**
 - Widened the `@deepseek-ai/dsh-tools` peer range to `>=0.2.0-rc.1 <0.4.0-0`. `defineTool`, `ctx.tools.register`, and the `session.v4.jsonl.zstd` format were checked against 0.3.0-rc.2.
